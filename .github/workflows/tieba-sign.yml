@@ -1,0 +1,41 @@
+name: Tieba Auto Sign
+
+on:
+  schedule:
+    # UTC 23:23 ≈ 北京时间 07:23（主力签到，避开午夜高峰与整点队列）
+    - cron: "23 23 * * *"
+    # UTC 12:23 ≈ 北京时间 20:23（晚间兜底补签）
+    - cron: "23 12 * * *"
+  workflow_dispatch:
+    inputs:
+      verbose:
+        description: "输出详细日志（包含具体贴吧名称，公开仓库请谨慎开启）"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tieba-auto-sign
+  cancel-in-progress: false
+
+jobs:
+  sign:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Run Tieba sign-in
+        env:
+          BDUSS: ${{ secrets.BDUSS }}
+          VERBOSE_LOG: ${{ (github.event_name == 'workflow_dispatch' && inputs.verbose) || (github.event_name != 'workflow_dispatch' && vars.VERBOSE_LOG == 'true') }}
+        run: node scripts/sign.mjs
