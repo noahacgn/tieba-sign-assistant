@@ -104,17 +104,42 @@ export async function requestJson({
   let lastError;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
-      const resp = await fetchImpl(url, {
-        method,
-        body,
-        headers: {
-          Accept: "application/json, text/plain, */*",
-          "User-Agent": DEFAULT_USER_AGENT,
-          Cookie: `BDUSS=${bduss}`,
-          ...headers,
-        },
-        signal: AbortSignal.timeout(timeoutMs),
-      });
+      let currentUrl = url;
+      let resp;
+      for (let hop = 0; hop <= 2; hop++) {
+        resp = await fetchImpl(currentUrl, {
+          method,
+          body,
+          headers: {
+            Accept: "application/json, text/plain, */*",
+            "User-Agent": DEFAULT_USER_AGENT,
+            Cookie: `BDUSS=${bduss}`,
+            ...headers,
+          },
+          redirect: "manual",
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+
+        if (resp.status >= 300 && resp.status < 400) {
+          const location = resp.headers?.get?.("location");
+          if (!location || hop === 2) {
+            throw new TiebaError(`${ctx}：接口返回意外重定向 (HTTP ${resp.status})`, {
+              code: `HTTP_${resp.status}`,
+            });
+          }
+          const nextUrl = new URL(location, currentUrl);
+          const prevUrl = new URL(currentUrl);
+          if (nextUrl.origin !== prevUrl.origin) {
+            throw new TiebaError(
+              `${ctx}：接口触发跨源或协议降级重定向 (HTTP ${resp.status} -> ${nextUrl.origin})`,
+              { code: `REDIRECT_${resp.status}` },
+            );
+          }
+          currentUrl = nextUrl.toString();
+          continue;
+        }
+        break;
+      }
 
       const text = await resp.text();
 
@@ -161,6 +186,9 @@ export async function getTbs(bduss, opts = {}) {
   const { data } = await requestJson({
     method: "GET",
     url: `${WEB_HOST}/dc/common/tbs`,
+    headers: {
+      "X-Requested-With": "XMLHttpRequest",
+    },
     bduss,
     ctx: "获取 tbs",
     ...opts,

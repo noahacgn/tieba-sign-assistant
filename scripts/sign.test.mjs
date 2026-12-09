@@ -66,6 +66,8 @@ test("正常完整流程：分页去重、一键签到、逐吧签到，且默�
     assert.equal(init.headers.Cookie, `BDUSS=${secretBduss}`);
 
     if (url.endsWith("/dc/common/tbs")) {
+      assert.equal(init.headers["X-Requested-With"], "XMLHttpRequest");
+      assert.equal(init.redirect, "manual");
       return jsonResponse({ is_login: 1, tbs: "tbs_001" });
     }
     if (url.endsWith("/c/c/forum/msign")) {
@@ -351,6 +353,25 @@ test("一键签到网络异常自动降级 + 160002 已签跳过", async () => {
   assert.equal(res.results[0].msignStatus, "降级 (NETWORK_ERROR)");
   assert.equal(res.results[0].skipped, 1);
   assert.equal(res.results[0].failed, 0);
+});
+
+test("遇到跨协议降级重定向时显式报错，不静默丢失 Cookie", async () => {
+  const res = await runAllAccounts("BDUSS_REDIRECT_TEST", {
+    verbose: false,
+    fetchImpl: async () => ({
+      status: 301,
+      headers: new Headers({ location: "http://tieba.baidu.com/dc/common/tbs?red_tag=1" }),
+      async text() {
+        return "";
+      },
+    }),
+    sleepImpl: noSleep,
+    logger: () => {},
+  });
+
+  assert.equal(res.ok, false);
+  assert.equal(res.results[0].authFailed, false);
+  assert.match(res.results[0].fatalError, /跨源或协议降级重定向/);
 });
 
 test("CLI 直接运行：未配置 BDUSS 时返回非零退出码并写入 GITHUB_STEP_SUMMARY", () => {
